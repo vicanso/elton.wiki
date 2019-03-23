@@ -1,5 +1,6 @@
 cod可以非常方便的获取各中间件的处理时长，获取统计时长之后，则可方便的写入相关的统计数据或HTTP响应的Server-Timing了。
 
+如图所示在chrome中network面板所能看得到Server-Timing展示：
 
 ![](https://raw.githubusercontent.com/vicanso/cod/master/.data/server-timing.png)
 
