@@ -219,23 +219,21 @@ func New(config Config) cod.Handler {
 		}
 		he, ok := err.(*hes.Error)
 		if !ok {
-			he = &hes.Error{
-				StatusCode: http.StatusInternalServerError,
-				Message:    err.Error(),
-				Category:   errErrorHandlerCategory,
-				Err:        err,
-			}
+			he = hes.Wrap(err)
+			he.StatusCode = http.StatusInternalServerError
+			he.Exception = true
+			he.Category = errErrorHandlerCategory
 		}
-		// 出错响应，直接设置为no cache
-		c.NoCache()
 		c.StatusCode = he.StatusCode
-		// 默认以json的形式返回
-		buf, e := json.Marshal(he)
-		if e != nil {
-			return e
+		if config.ResponseType == "json" {
+			buf := he.ToJSON()
+			c.BodyBuffer = bytes.NewBuffer(buf)
+			c.SetHeader(cod.HeaderContentType, cod.MIMEApplicationJSON)
+		} else {
+			c.BodyBuffer = bytes.NewBufferString(he.Error())
+			c.SetHeader(cod.HeaderContentType, cod.MIMETextPlain)
 		}
-		c.BodyBuffer = bytes.NewBuffer(buf)
-		c.SetHeader(cod.HeaderContentType, cod.MIMEApplicationJSON)
+
 		return nil
 	}
 }
