@@ -45,7 +45,7 @@ func main() {
 }
 ```
 
-如代码所示，处理过程非常简单，响应数据由BodyBuffer中获取，如果流程出错，直接返回Error则可。不过例子中的与`koa`的差距还是非常大，koa中返回数据时可以随意的指定各种Object(转换为json)，而在golang中因为是强类型，所以需要使用interface{}的形式返回，再通过中间件将各类不同的struct转换至BodyBuffer，以及设置`Content-Type` 。
+如代码所示，处理过程非常简单，响应数据由BodyBuffer中获取，如果流程出错，直接返回Error则可。不过例子中的与`koa`的处理还是有所差距，koa中返回数据时可以随意的指定各种Object(转换为json)，而在golang中因为是强类型，所以需要使用interface{}的形式返回，再通过中间件将各类不同的struct转换至BodyBuffer，以及设置`Content-Type` 。
 
 
 ## 中间件
@@ -95,7 +95,7 @@ func main() {
 
 ### responder中间件
 
-HTTP的响应主要分三部分，HTTP响应状态码，HTTP响应头以及HTTP响应体。前两部分比较简单，格式统一，但是HTTP响应体对于不同的应用有所不同。在cod的处理中，会将BodyBuffer的相应数据在响应时作为HTTP响应体定入。在实际应用中，有些会使用json，有些是xml或者自定义的响应格式。因此在cod是提供了Body(interface{})属性，允许将响应数据赋值至此字段，再由相应的中间件转换为对应的BodyBuffer以及设置`Content-Type`。
+HTTP的响应主要分三部分，HTTP响应状态码，HTTP响应头以及HTTP响应体。前两部分比较简单，格式统一，但是HTTP响应体对于不同的应用有所不同。在cod的处理中，会将BodyBuffer的相应数据在响应时作为HTTP响应体输出。在实际应用中，有些会使用json，有些是xml或者自定义的响应格式。因此在cod是提供了Body(interface{})属性，允许将响应数据赋值至此字段，再由相应的中间件转换为对应的BodyBuffer以及设置`Content-Type`。
 
 在实际使用中，HTTP接口的响应主要还是以`json`为主，因此[cod-responder](https://github.com/vicanso/cod-responder)提供了将Body转换为对应的BodyBuffer(json)的处理，主要的处理如下：
 
@@ -126,6 +126,10 @@ func New(config Config) cod.Handler {
 		if c.StatusCode == 0 && c.Body == nil {
 			// 如果status code 与 body 都为空，则为非法响应
 			err = errInvalidResponse
+			return
+		}
+		// 如果body是reader，则跳过
+		if c.IsReaderBody() {
 			return
 		}
 
@@ -159,12 +163,12 @@ func New(config Config) cod.Handler {
 				// 转换为json
 				buf, err := marshal(c.Body)
 				if err != nil {
-					c.Cod(nil).EmitError(c, err)
+					c.Cod().EmitError(c, err)
 					statusCode = http.StatusInternalServerError
 					he := hes.NewWithErrorStatusCode(err, statusCode)
 					he.Exception = true
 					c.SetHeader(ct, cod.MIMEApplicationJSON)
-					body, _ = marshal(he)
+					body = he.ToJSON()
 					err = nil
 				} else {
 					if !hadContentType {
@@ -181,13 +185,15 @@ func New(config Config) cod.Handler {
 }
 ```
 
-代码的逻辑主要有三步：
+代码的处理步骤如下：
 
-1、如果Body的类型为string，则将string转换为bytes，如果未设置数据类型，则设置为`text/plain; charset=UTF-8`
+1、前置判断是否跳过中间件，主要判断条件为：是否出错，或者已设置`BodyBuffer`(表示已完成响应数据的处理)或者Body为Reader(以流的形式输出响应数据)。
 
-2、如果Body的类型为[]byte，如果未设置数据类型，则设置为`application/octet-stream`
+2、如果Body的类型为string，则将string转换为bytes，如果未设置数据类型，则设置为`text/plain; charset=UTF-8`
 
-3、对于其它类型，则使用`json.Marshal`转换为对应的[]byte，如果未设置数据类型，则设置为`application/json; charset=UTF-8`
+3、如果Body的类型为[]byte，如果未设置数据类型，则设置为`application/octet-stream`
+
+4、对于其它类型，则使用`json.Marshal`转换为对应的[]byte，如果未设置数据类型，则设置为`application/json; charset=UTF-8`
 
 通过此中间件，在开发时可以简单的将各种struct对象，map对象以`json`的形式返回，无需要过多关心数据转换流程，方便快捷。如果应用需要以xml等其它形式返回，则可自己编写自定义中间件来做转换处理。
 
