@@ -1,28 +1,28 @@
-cod可以非常方便的获取各中间件的处理时长，获取统计时长之后，则可方便的写入相关的统计数据或HTTP响应的Server-Timing了。
+elton可以非常方便的获取各中间件的处理时长，获取统计时长之后，则可方便的写入相关的统计数据或HTTP响应的Server-Timing了。
 
 如图所示在chrome中network面板所能看得到Server-Timing展示：
 
-![](https://raw.githubusercontent.com/vicanso/cod/master/.data/server-timing.png)
+![](https://raw.githubusercontent.com/vicanso/elton/master/.data/server-timing.png)
 
 
 ```go
 package main
 
 import (
-	"github.com/vicanso/cod"
-	responder "github.com/vicanso/cod-responder"
+	"github.com/vicanso/elton"
+	responder "github.com/vicanso/elton-responder"
 )
 
 func main() {
 
-	d := cod.New()
+	d := elton.New()
 	d.EnableTrace = true
-	d.OnTrace(func(c *cod.Context, traceInfos cod.TraceInfos) {
-		serverTiming := string(traceInfos.ServerTiming("cod-"))
-		c.SetHeader(cod.HeaderServerTiming, serverTiming)
+	d.OnTrace(func(c *elton.Context, traceInfos elton.TraceInfos) {
+		serverTiming := string(traceInfos.ServerTiming("elton-"))
+		c.SetHeader(elton.HeaderServerTiming, serverTiming)
 	})
 
-	entry := func(c *cod.Context) (err error) {
+	entry := func(c *elton.Context) (err error) {
 		c.ID = "random id"
 		c.NoCache()
 		return c.Next()
@@ -36,7 +36,7 @@ func main() {
 	d.Use(fn)
 	d.SetFunctionName(fn, "responder")
 
-	d.GET("/", func(c *cod.Context) (err error) {
+	d.GET("/", func(c *elton.Context) (err error) {
 		c.Body = &struct {
 			Name    string `json:"name,omitempty"`
 			Content string `json:"content,omitempty"`
