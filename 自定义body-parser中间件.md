@@ -92,4 +92,42 @@ func main() {
 }
 ```
 
-通过各类自定义的中间件，可以实现各种不同的提交数据的解析，只要将解析结果保存至`Context.RequestBody`中，后续则由处理函数再将字节转换为相对应的结构，简单易用。
+通过各类自定义的中间件，可以实现各种不同的提交数据的解析，只要将解析结果保存至`Context.RequestBody`中，后续则由处理函数再将字节转换为相对应的结构，简单易用。[elton-body-parser](https://github.com/vicanso/elton-body-parser)提供自定义Decoder方式，可以按实际使用添加Decoder，上面的实现可以简化为：
+
+```go
+func main() {
+	d := elton.New()
+	go func() {
+		// 等待一秒让elton启动（仅为了测试方便，直接客户端服务端同一份代码）
+		time.Sleep(time.Second)
+		post()
+	}()
+
+	conf := bodyparser.Config{}
+	// gzip解压
+	conf.AddDecoder(bodyparser.NewGzipDecoder())
+	// 校验数据是否json
+	conf.AddDecoder(bodyparser.NewJSONDecoder())
+	// 添加自定义influx的decoder
+	conf.AddDecoder(&bodyparser.Decoder{
+		Validate: func(c *elton.Context) bool {
+			return c.GetRequestHeader(elton.HeaderContentType) == ContentTypeIfx
+		},
+		Decode: func(c *elton.Context, orginalData []byte) (data []byte, err error) {
+			var dst []byte
+			data, err = snappy.Decode(dst, orginalData)
+			return
+		},
+	})
+	d.Use(bodyparser.New(conf))
+
+	d.POST("/influx", func(c *elton.Context) (err error) {
+		fmt.Println(string(c.RequestBody))
+		points := strings.SplitN(string(c.RequestBody), "\n", -1)
+		c.BodyBuffer = bytes.NewBufferString("add " + strconv.Itoa(len(points)) + " points to influxdb done")
+		return
+	})
+
+	d.ListenAndServe(":7001")
+}
+```
