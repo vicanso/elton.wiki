@@ -7,14 +7,17 @@
 造一个新的轮子的时候，首先考虑的是满足自己的需求，弱水三千只取一瓢饮，对我来说，新轮子的满足我所需要的一瓢则是重中之重。
 
 - 请求经过中间件的处理方式为由外至内，响应时再由内至外
-- 所有的处理函数都一致（参数、类型等），每个处理函数都有可以是其它处理函数的前置中间件
+- 所有的处理函数都一致（参数、类型等），每个处理函数都可以是其它处理函数的前置中间件
 - 请求处理成功时，直接赋值至Body(interface{})，由中间件将interface{}序列化（如json，xml等）
 - 请求处理失败时，返回error，由中间件将error转换为相应的HTTP响应（golang中的error为interface，可自定义相应的Error实例）
 
 
 elton参考koa的实现，能够简单的添加各类中间件，中间件的执行也和koa一样，如下图所示的洋葱图，从外层往内层递进，再从内层返回外层（也可以未至最内层则直接往上返回）。
 
-![](https://raw.githubusercontent.com/vicanso/elton/master/.data/koa.png)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/vicanso/elton/master/.data/koa.png">
+</p>
+
 
 下面我们先看一下简单的处理成功与出错的例子：
 
@@ -45,7 +48,7 @@ func main() {
 }
 ```
 
-如代码所示，处理过程非常简单，响应数据由BodyBuffer中获取，如果流程出错，直接返回Error则可。不过例子中的与koa的处理还是有所差距，koa中返回数据时可以随意的指定各种Object(转换为json)，而在golang中因为是强类型，所以需要使用interface{}的形式返回，再通过中间件将各类不同的struct转换至BodyBuffer，以及设置`Content-Type` 。
+如代码所示，处理过程非常简单，响应数据由BodyBuffer中获取，如果流程出错，直接返回Error则可。不过例子中的与koa的处理还是有所差距，koa中返回数据时可以随意的指定各种Object(转换为json)，而在golang中因为是强类型，所以需要使用interface{}的形式返回，再通过中间件将各类不同的struct转换至BodyBuffer，以及设置`Content-Type`。
 
 
 ## 中间件
