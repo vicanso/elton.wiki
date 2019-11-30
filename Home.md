@@ -4,13 +4,12 @@
 
 # 概述
 
-造一个新的轮子的时候，首先考虑的是满足自己的需求，弱水三千只取一瓢饮，对我来说，新轮子的满足我所需要的一瓢则是重中之重。
+造一个新的轮子的时候，首先考虑的是满足自己的需求，弱水三千只取一瓢饮，对我来说，新轮子的满足我所需要的一瓢：无论成功还是失败的响应都应该由框架最后处理，而不是各中间件或路由处理函数直接将响应设置至http.ResponseWriter。具体框架主要实现以下要点：
 
 - 请求经过中间件的处理方式为由外至内，响应时再由内至外
 - 所有的处理函数都一致（参数、类型等），每个处理函数都可以是其它处理函数的前置中间件
-- 请求处理成功时，直接赋值至Body(interface{})，由中间件将interface{}序列化（如json，xml等）
-- 请求处理失败时，返回error，由中间件将error转换为相应的HTTP响应（golang中的error为interface，可自定义相应的Error实例）
-
+- 请求处理成功时，直接赋值至Body(interface{})，由中间件将interface{}序列化为相应的bytes（如json，xml等）
+- 请求处理失败时，返回error，由中间件将error转换为相应的bytes（golang中的error为interface，可自定义相应的Error实例）
 
 elton参考koa的实现，能够简单的添加各类中间件，中间件的执行也和koa一样，如下图所示的洋葱图，从外层往内层递进，再从内层返回外层（也可以未至最内层则直接往上返回）。
 
@@ -48,12 +47,29 @@ func main() {
 }
 ```
 
-如代码所示，处理过程非常简单，响应数据由BodyBuffer中获取，如果流程出错，直接返回Error则可。不过例子中的与koa的处理还是有所差距，koa中返回数据时可以随意的指定各种Object(转换为json)，而在golang中因为是强类型，所以需要使用interface{}的形式返回，再通过中间件将各类不同的struct转换至BodyBuffer，以及设置`Content-Type`。
+如代码所示，处理过程非常简单，响应数据由BodyBuffer中获取，如果流程出错，直接返回Error则可。不过例子中的与koa的处理还是有所差距，koa中返回数据时可以随意的指定各种Object(转换为json)，而在golang中因为是强类型，所以增加interface{}类型的`ctx.Body`，将返回的数据赋值至此属性中，再由中间件处理返回。
+
+
+## 统一的HTTP响应
+
+`elton`的HTTP响应（成功与出错）是在所有的中间件以及路由处理函数完成之后，常规处理是由框架最终将`BodyBuffer`的数据写入`http.ResponseWriter`，所有中间件与处理函数均不直接将数据写入`http.ResponseWriter`。
+
+对于成功响应数据，为了方便开发，`elton`提供`ctx.Body`允许设置各类不同的响应数据（类型为interface{}），通过响应中间件将其转换为对应的Buffer（如json.Marshal等），也支持直接写入ResponseWriter中，但不建议使用。
+
+处理出错都是直接返回`error`，通过自定义的error handler中间件，根据应用场景将error转换为相应的数据类型（如json）。由于统一的出错处理，因此可以在自定义的错误处理中间件极为方便的将各类出错信息汇总、统计，针对非自定义的出错（如开发不规范或一些未知出错）汇总，方便后续针对相关流程优化调整。
+
+将HTTP响应统一处理之后，响应数据就分为三部分：状态码（int）、响应头（http.Header）、响应体（*bytes.Buffer)，就可以很方便的实现以下一些功能：
+
+- 基于响应头的`Content-Type`以及响应体长度来判断是否对数据压缩，以及`Accept-Encoding`选择合适的压缩算法
+- 基于响应体生成`ETag`以及`304`的处理
+- 判断`Cache-Control`是否可缓存将GET、HEAD的响应数据直接缓存至内存或数据库中，实现URL缓存功能
+
+
+注：gin等框架直接可写入数据至ResponseWriter，则无法处理
 
 
 ## 中间件
 
-在elton中有两类中间件是必须了解的，一是将Context.Body(interface{})转换至对应的响应数据的Responder中间件，另外一个就是将Error转换至对应的响应数据的Error中间件。在详解这两类中间件之前，我们首先来了解一下elton的中间件的一些基本概念。
 
 elton中间件的处理函数是`Handler func(*Context) error`，可以通过Use方法添加至全局的中间件，也可单独添加至单一组或单一的路由处理。中间件处理也非常简单，如果出错，返回Error（后续的处理函数不再执行）。在当前函数中已完成处理，则无需要调用`Context.Next()`，需要转至下一处理函数，则调用`Context.Next()`则可。
 
