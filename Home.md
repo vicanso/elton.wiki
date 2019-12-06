@@ -65,7 +65,7 @@ func main() {
 - 判断`Cache-Control`是否可缓存将GET、HEAD的响应数据直接缓存至内存或数据库中，实现URL缓存功能
 
 
-注：gin等框架直接可写入数据至ResponseWriter，只能自定义Writer实现ResponseWriter，处理流程较为复杂。
+注：gin等框架直接可写入数据至ResponseWriter，则无法处理
 
 
 ## 中间件
