@@ -31,19 +31,19 @@ import (
 )
 
 func main() {
-	d := elton.New()
+	e := elton.New()
 
-	d.GET("/", func(c *elton.Context) (err error) {
+	e.GET("/", func(c *elton.Context) (err error) {
 		c.BodyBuffer = bytes.NewBufferString("hello world")
 		return
 	})
 
-	d.GET("/error", func(c *elton.Context) (err error) {
+	e.GET("/error", func(c *elton.Context) (err error) {
 		err = errors.New("my error")
 		return
 	})
 
-	d.ListenAndServe(":7001")
+	e.ListenAndServe(":7001")
 }
 ```
 
@@ -64,8 +64,11 @@ func main() {
 - 基于响应体生成`ETag`以及`304`的处理
 - 判断`Cache-Control`是否可缓存将GET、HEAD的响应数据直接缓存至内存或数据库中，实现URL缓存功能
 
+为什么`elton`不建议使用直接将数据写入`ResponseWriter`的响应形式？
 
-注：gin等框架直接可写入数据至ResponseWriter，则无法处理
+考虑以下场景，增加`gzip`的压缩中间件，需要对响应数据做压缩处理。如果使用直接写入数据的形式，则只能包装一层ResponseWriter，使用自定义的Writer在接收到数据时，先压缩再传递给原来的ResponseWriter，通过这样的形式可以实现数据压缩，但无法实现个性化的数据压缩，如：根据响应数据类型、响应数据长度选择不同的压缩处理。
+
+再考虑`304`的处理场景，需要对当前响应数据计算其`ETag`再判断是否有更新，做此处理只能先将响应数据转换为字节再计算，如果直接写入`ResponseWriter`就无法实现此中间件。
 
 
 ## 中间件
@@ -85,10 +88,10 @@ import (
 )
 
 func main() {
-	d := elton.New()
+	e := elton.New()
 
 	// logger
-	d.Use(func(c *elton.Context) (err error) {
+	e.Use(func(c *elton.Context) (err error) {
 		err = c.Next()
 		rt := c.GetHeader("X-Response-Time")
 		log.Printf("%s %s - %s\n", c.Request.Method, c.Request.RequestURI, rt)
@@ -96,19 +99,19 @@ func main() {
 	})
 
 	// x-response-time
-	d.Use(func(c *elton.Context) (err error) {
+	e.Use(func(c *elton.Context) (err error) {
 		start := time.Now()
 		err = c.Next()
 		c.SetHeader("X-Response-Time", time.Since(start).String())
 		return
 	})
 
-	d.GET("/", func(c *elton.Context) (err error) {
+	e.GET("/", func(c *elton.Context) (err error) {
 		c.BodyBuffer = bytes.NewBufferString("hello world")
 		return
 	})
 
-	d.ListenAndServe(":7001")
+	e.ListenAndServe(":7001")
 }
 ```
 
@@ -125,10 +128,16 @@ func New(config Config) elton.Handler {
 	if skipper == nil {
 		skipper = elton.DefaultSkipper
 	}
-	marshal := standardJSON.Marshal
-	if config.Fastest {
-		marshal = fastJSON.Marshal
+	marshal := config.Marshal
+	// 如果未定义marshal
+	if marshal == nil {
+		marshal = json.Marshal
 	}
+	contentType := config.ContentType
+	if contentType == "" {
+		contentType = elton.MIMEApplicationJSON
+	}
+
 	return func(c *elton.Context) (err error) {
 		if skipper(c) {
 			return c.Next()
@@ -143,7 +152,7 @@ func New(config Config) elton.Handler {
 		}
 
 		if c.StatusCode == 0 && c.Body == nil {
-			// 如果status eltone 与 body 都为空，则为非法响应
+			// 如果status code 与 body 都为空，则为非法响应
 			err = errInvalidResponse
 			return
 		}
@@ -160,44 +169,42 @@ func New(config Config) elton.Handler {
 			hadContentType = true
 		}
 
-		statusCode := c.StatusCode
-		if statusCode == 0 {
-			statusCode = http.StatusOK
-		}
-
 		var body []byte
 		if c.Body != nil {
-			switch c.Body.(type) {
+			switch data := c.Body.(type) {
 			case string:
 				if !hadContentType {
 					c.SetHeader(ct, elton.MIMETextPlain)
 				}
-				body = []byte(c.Body.(string))
+				body = []byte(data)
 			case []byte:
 				if !hadContentType {
 					c.SetHeader(ct, elton.MIMEBinary)
 				}
-				body = c.Body.([]byte)
+				body = data
 			default:
 				// 转换为json
-				buf, err := marshal(c.Body)
-				if err != nil {
-					c.Cod().EmitError(c, err)
-					statusCode = http.StatusInternalServerError
-					he := hes.NewWithErrorStatusCode(err, statusCode)
+				buf, e := marshal(data)
+				if e != nil {
+					he := hes.NewWithErrorStatusCode(e, http.StatusInternalServerError)
 					he.Exception = true
-					c.SetHeader(ct, elton.MIMEApplicationJSON)
-					body = he.ToJSON()
-					err = nil
-				} else {
-					if !hadContentType {
-						c.SetHeader(ct, elton.MIMEApplicationJSON)
-					}
-					body = buf
+					err = he
+					return
 				}
+				if !hadContentType {
+					c.SetHeader(ct, contentType)
+				}
+				body = buf
 			}
 		}
-		c.BodyBuffer = bytes.NewBuffer(body)
+
+		statusCode := c.StatusCode
+		if statusCode == 0 {
+			statusCode = http.StatusOK
+		}
+		if len(body) != 0 {
+			c.BodyBuffer = bytes.NewBuffer(body)
+		}
 		c.StatusCode = statusCode
 		return nil
 	}
@@ -214,7 +221,7 @@ func New(config Config) elton.Handler {
 
 4、对于其它类型，则使用`json.Marshal`转换为对应的[]byte，如果未设置数据类型，则设置为`application/json; charset=UTF-8`
 
-通过此中间件，在开发时可以简单的将各种struct对象，map对象以`json`的形式返回，无需要单独处理数据转换，方便快捷。如果应用需要以xml等其它形式返回，则可自己编写自定义中间件来做转换处理。
+通过此中间件，在开发时可以简单的将各种struct对象，map对象以`json`的形式返回，无需要单独处理数据转换，方便快捷。如果应用需要以xml等其它形式返回，则可自定义marshal与contentType。
 
 ### error handler中间件
 
@@ -241,10 +248,11 @@ func New(config Config) elton.Handler {
 			he = hes.Wrap(err)
 			he.StatusCode = http.StatusInternalServerError
 			he.Exception = true
-			he.Category = errErrorHandlerCategory
+			he.Category = ErrCategory
 		}
 		c.StatusCode = he.StatusCode
-		if config.ResponseType == "json" {
+		if config.ResponseType == "json" ||
+		    strings.Contains(c.GetRequestHeader("Accept"), "application/json") {
 			buf := he.ToJSON()
 			c.BodyBuffer = bytes.NewBuffer(buf)
 			c.SetHeader(elton.HeaderContentType, elton.MIMEApplicationJSON)
