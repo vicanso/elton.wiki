@@ -1,1 +1,1 @@
-[更多细节](https://treexie.gitbook.io/elton/)
+文档地址：[https://treexie.gitbook.io/elton/](https://treexie.gitbook.io/elton/)
